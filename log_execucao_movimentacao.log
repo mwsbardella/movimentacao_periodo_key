@@ -1,0 +1,156 @@
+2025-09-27 11:45:15,232 - INFO - 🚀 Iniciando aplicação Relatório de Movimentação
+2025-09-27 11:45:18,251 - INFO - 📅 Datas informadas: 01/09/2025 a 27/09/2025
+2025-09-27 11:45:18,251 - INFO - 📅 Datas convertidas para BD: 2025-09-01 a 2025-09-27
+2025-09-27 11:45:18,251 - INFO - 🔍 Filtro 'Somente com movimento': False
+2025-09-27 11:45:18,252 - INFO - 🔍 Iniciando conexão com o banco...
+2025-09-27 11:45:18,252 - INFO - Caminho do banco: D:/Onedrive/A - GT REFRIGERACAO IMBITUBA/BKP/DataBase/BASEBALCAO-GT.FDB
+2025-09-27 11:45:18,252 - INFO - === EXECUÇÃO SQL ===
+2025-09-27 11:45:18,253 - INFO - SQL: 
+   -- CTE: Entradas no período
+    WITH entradas_periodo AS (
+        SELECT id_produto, COALESCE(SUM(entradas), 0) AS entradas
+        FROM (
+            SELECT 
+                ei.prd_idproduto AS id_produto,
+                SUM(ei.quantidade) AS entradas
+            FROM tentradas e
+            JOIN tentrada_itens ei ON ei.ent_identrada = e.ent_identrada
+            WHERE 
+                e.ent_processada = 'S'
+                AND e.ent_data_entrada BETWEEN '2025-09-01' AND '2025-09-27'
+            GROUP BY ei.prd_idproduto
+
+            UNION ALL
+
+            SELECT 
+                mvto.id_produto,
+                SUM(mvto.quantidade) AS entradas
+            FROM mov_entrada_saida mvto
+            WHERE 
+                mvto.quantidade > 0
+                AND mvto.data_movimento BETWEEN '2025-09-01' AND '2025-09-27'
+            GROUP BY mvto.id_produto
+        ) AS entradas
+        GROUP BY id_produto
+    ),
+
+    -- CTE: Saídas no período
+    saidas_periodo AS (
+        SELECT id_produto, COALESCE(SUM(saida), 0) AS saida
+        FROM (
+            SELECT 
+                oi.id_produto,
+                SUM(oi.quantidade) AS saida
+            FROM ordem o
+            JOIN ordem_itens oi ON oi.id_ordem = o.id_ordem
+            WHERE 
+                o.faturada = 'S'
+                AND o.dt_venda BETWEEN '2025-09-01' AND '2025-09-27'
+                AND oi.id_produto > 0
+                AND o.tipo_servico IN ('OS', 'GR')
+            GROUP BY oi.id_produto
+
+            UNION ALL
+
+            SELECT 
+                mvto.id_produto,
+                SUM(mvto.quantidade) * -1 AS saida
+            FROM mov_entrada_saida mvto
+            WHERE 
+                mvto.quantidade < 0
+                AND mvto.data_movimento BETWEEN '2025-09-01' AND '2025-09-27'
+            GROUP BY mvto.id_produto
+        ) AS saidas
+        GROUP BY id_produto
+    ),
+
+    -- CTE: Pendências de baixa
+    pendente_baixa AS (
+        SELECT 
+            oi.id_produto,
+            SUM(oi.quantidade) AS pendente
+        FROM ordem o
+        JOIN ordem_itens oi ON oi.id_ordem = o.id_ordem
+        WHERE 
+            o.faturada = 'N'
+            AND oi.id_produto > 0
+            AND o.tipo_servico IN ('OS', 'GR')
+        GROUP BY oi.id_produto
+    ),
+
+    -- CTE: Estoque anterior ao período
+    estoque_anterior AS (
+        SELECT id_produto, COALESCE(SUM(quantidade), 0) AS saldo
+        FROM (
+            SELECT 
+                ei.prd_idproduto AS id_produto,
+                SUM(ei.quantidade) AS quantidade
+            FROM TENTRADA_ITENS ei
+            JOIN TENTRADAS en ON en.ent_identrada = ei.ent_identrada
+            WHERE 
+                ei.processado = 'S'
+                AND en.ent_data_entrada < '2025-09-01'
+            GROUP BY ei.prd_idproduto
+
+            UNION ALL
+
+            SELECT 
+                oi.id_produto,
+                SUM(oi.quantidade) * -1 AS quantidade
+            FROM ordem o
+            JOIN ordem_itens oi ON oi.id_ordem = o.id_ordem
+            WHERE 
+                o.faturada = 'S'
+                AND o.dt_venda < '2025-09-01'
+                AND oi.id_produto > 0
+                AND o.tipo_servico IN ('OS', 'GR')
+            GROUP BY oi.id_produto
+
+            UNION ALL
+
+            SELECT 
+                mvto.id_produto,
+                SUM(mvto.quantidade) AS quantidade
+            FROM mov_entrada_saida mvto
+            WHERE mvto.data_movimento < '2025-09-01'
+            GROUP BY mvto.id_produto
+        ) AS movimentacao
+        GROUP BY id_produto
+    )
+
+    -- Consulta final: Resumo de movimentações e saldo
+    SELECT 
+        p.id_produto AS "Código",
+        p.descricao AS "Produto",
+        p.referencia AS "Referência",
+        t.descricao_grupo AS "Grupo Compras",
+        v.descricao_grupo AS "Grupo Vendas",
+        m.descricao_marca AS "Marca",
+        COALESCE(ea.saldo, 0) AS "Estoque Anterior",
+        COALESCE(ep.entradas, 0) AS "Entradas",
+        COALESCE(sp.saida, 0) AS "Saídas",
+        COALESCE(pb.pendente, 0) AS "Pendente",
+        COALESCE(ea.saldo, 0) - COALESCE(sp.saida, 0) - COALESCE(pb.pendente, 0) + COALESCE(ep.entradas, 0) AS "Saldo Atual"
+    FROM produto p
+    JOIN tgrupos t ON t.id_grupo = p.id_grupo
+    JOIN tgruposvd v ON v.id_grupovd = p.id_grupo_venda
+    JOIN tmarcas m ON m.id_marca = p.id_marca
+    LEFT JOIN estoque_anterior ea ON ea.id_produto = p.id_produto
+    LEFT JOIN entradas_periodo ep ON ep.id_produto = p.id_produto
+    LEFT JOIN saidas_periodo sp ON sp.id_produto = p.id_produto
+    LEFT JOIN pendente_baixa pb ON pb.id_produto = p.id_produto
+    WHERE 
+        p.ativo = 'S'
+        
+    ORDER BY p.descricao;
+    
+2025-09-27 11:45:18,264 - INFO - =====================
+2025-09-27 11:45:20,317 - INFO - ✅ Conexão com o banco estabelecida com sucesso.
+2025-09-27 11:45:20,396 - INFO - 🔢 Total de registros retornados: 879
+2025-09-27 11:45:20,397 - INFO - 📊 Colunas retornadas: ['Código', 'Produto', 'Referência', 'Grupo Compras', 'Grupo Vendas', 'Marca', 'Estoque Anterior', 'Entradas', 'Saídas', 'Pendente', 'Saldo Atual']
+2025-09-27 11:45:20,399 - INFO - ✅ DataFrame criado com sucesso.
+2025-09-27 11:45:20,399 - INFO - 📋 Primeiras 3 linhas do resultado:
+2025-09-27 11:45:20,400 - INFO - Linha 0: {'Código': 416, 'Produto': 'ABRACADEIRA F14 44-57', 'Referência': '0167', 'Grupo Compras': 'MERCADORIAS USO E CONSUMO', 'Grupo Vendas': 'MERC USO E CONSUMO', 'Marca': 'SEM MARCA DEFINIDA', 'Estoque Anterior': 4.0, 'Entradas': Decimal('0'), 'Saídas': 0.0, 'Pendente': 0.0, 'Saldo Atual': 4.0}
+2025-09-27 11:45:20,401 - INFO - Linha 1: {'Código': 417, 'Produto': 'ABRACADEIRA F14 51-64', 'Referência': '0155', 'Grupo Compras': 'MERCADORIAS USO E CONSUMO', 'Grupo Vendas': 'MERC USO E CONSUMO', 'Marca': 'SEM MARCA DEFINIDA', 'Estoque Anterior': 4.0, 'Entradas': Decimal('0'), 'Saídas': 0.0, 'Pendente': 0.0, 'Saldo Atual': 4.0}
+2025-09-27 11:45:20,402 - INFO - Linha 2: {'Código': 415, 'Produto': 'ABRACADEIRA F9 10-16', 'Referência': '0165', 'Grupo Compras': 'MERCADORIAS USO E CONSUMO', 'Grupo Vendas': 'MERC USO E CONSUMO', 'Marca': 'SEM MARCA DEFINIDA', 'Estoque Anterior': 20.0, 'Entradas': Decimal('0'), 'Saídas': 0.0, 'Pendente': 0.0, 'Saldo Atual': 20.0}
+2025-09-27 11:45:20,403 - INFO - 🔒 Conexão com o banco fechada.

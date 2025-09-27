@@ -1,0 +1,139 @@
+2025-09-27 10:07:31,805 - INFO - 🚀 Iniciando aplicação Relatório de Movimentação
+2025-09-27 10:07:47,273 - INFO - 📁 Banco de dados selecionado: D:/Onedrive/A - GT REFRIGERACAO IMBITUBA/BKP/DataBase/BASEBALCAO-GT.FDB
+2025-09-27 10:07:51,303 - INFO - 📅 Datas informadas: 01/09/2025 a 27/09/2025
+2025-09-27 10:07:51,303 - INFO - 📅 Datas convertidas para BD: 2025-09-01 a 2025-09-27
+2025-09-27 10:07:51,303 - INFO - 🔍 Filtro 'Somente com movimento': False
+2025-09-27 10:07:51,303 - INFO - 🔍 Iniciando conexão com o banco...
+2025-09-27 10:07:51,303 - INFO - Caminho do banco: D:/Onedrive/A - GT REFRIGERACAO IMBITUBA/BKP/DataBase/BASEBALCAO-GT.FDB
+2025-09-27 10:07:51,303 - INFO - === EXECUÇÃO SQL ===
+2025-09-27 10:07:51,304 - INFO - SQL: 
+    WITH entradas_periodo AS (
+        SELECT 
+            ei.prd_idproduto AS id_produto,
+            COALESCE(SUM(ei.quantidade), 0) AS entradas
+        FROM 
+            tentradas e
+        JOIN 
+            tentrada_itens ei ON ei.ent_identrada = e.ent_identrada
+        WHERE 
+            e.ent_processada = 'S'
+            AND e.ent_data_entrada BETWEEN '2025-09-01' AND '2025-09-27'
+        GROUP BY 
+            ei.prd_idproduto
+    ),
+    saidas_periodo AS (
+        SELECT 
+            oi.id_produto,
+            COALESCE(SUM(oi.quantidade), 0) AS saida
+        FROM 
+            ordem o
+        JOIN 
+            ordem_itens oi ON oi.id_ordem = o.id_ordem
+        WHERE 
+            o.faturada = 'S'
+            AND o.dt_venda BETWEEN '2025-09-01' AND '2025-09-27'
+            AND oi.id_produto > 0
+            AND o.tipo_servico IN ('OS', 'GR')
+        GROUP BY 
+            oi.id_produto
+    ),
+    pendente_baixa AS (
+        SELECT 
+            oi.id_produto,
+            COALESCE(SUM(oi.quantidade), 0) AS pendente
+        FROM 
+            ordem o
+        JOIN 
+            ordem_itens oi ON oi.id_ordem = o.id_ordem
+        WHERE 
+            o.faturada = 'N'
+            AND oi.id_produto > 0
+            AND o.tipo_servico IN ('OS', 'GR')
+        GROUP BY 
+            oi.id_produto
+    ),
+    estoque_anterior AS (
+        SELECT 
+            id_produto,
+            COALESCE(SUM(quantidade), 0) AS saldo
+        FROM (
+            SELECT 
+                ei.prd_idproduto AS id_produto,
+                SUM(ei.quantidade) AS quantidade
+            FROM 
+                TENTRADA_ITENS ei
+            JOIN 
+                TENTRADAS en ON en.ent_identrada = ei.ent_identrada
+            WHERE 
+                ei.processado = 'S'
+                AND en.ent_data_entrada < '2025-09-01'
+            GROUP BY 
+                ei.prd_idproduto
+
+            UNION ALL
+
+            SELECT 
+                oi.id_produto,
+                SUM(oi.quantidade) * -1 AS quantidade
+            FROM 
+                ordem o
+            JOIN 
+                ordem_itens oi ON oi.id_ordem = o.id_ordem
+            WHERE 
+                o.faturada = 'S'
+                AND o.dt_venda < '2025-09-01'
+                AND oi.id_produto > 0
+                AND o.tipo_servico IN ('OS', 'GR')
+            GROUP BY 
+                oi.id_produto
+        ) AS movimentacao
+        GROUP BY 
+            id_produto
+    )
+
+    SELECT 
+        p.id_produto as "Codigo",
+        p.descricao as "Produto",
+        p.referencia as "Referencia",
+        t.descricao_grupo AS "Grupo Compras",
+        v.descricao_grupo AS "Grupo Vendas",
+        m.descricao_marca AS "Marca",
+        COALESCE(ea.saldo, 0) AS "Estoque Anterior",
+        COALESCE(ep.entradas, 0) AS "Entradas",
+        COALESCE(sp.saida, 0) AS "Saidas",
+        COALESCE(pb.pendente, 0) AS "Pendente",
+        COALESCE(ea.saldo, 0) - COALESCE(sp.saida, 0) - COALESCE(pb.pendente, 0) + COALESCE(ep.entradas, 0) AS "Saldo Atual"
+    FROM 
+        produto p
+    JOIN 
+        tgrupos t ON t.id_grupo = p.id_grupo
+    JOIN 
+        tgruposvd v ON v.id_grupovd = p.id_grupo_venda
+    JOIN 
+        tmarcas m ON m.id_marca = p.id_marca
+    LEFT JOIN 
+        estoque_anterior ea ON ea.id_produto = p.id_produto
+    LEFT JOIN 
+        entradas_periodo ep ON ep.id_produto = p.id_produto
+    LEFT JOIN 
+        saidas_periodo sp ON sp.id_produto = p.id_produto
+    LEFT JOIN 
+        pendente_baixa pb ON pb.id_produto = p.id_produto
+    WHERE
+        p.ativo = 'S'
+        
+    ORDER BY p.descricao;
+    
+2025-09-27 10:07:51,304 - INFO - =====================
+2025-09-27 10:07:53,379 - INFO - ✅ Conexão com o banco estabelecida com sucesso.
+2025-09-27 10:07:53,459 - INFO - 🔢 Total de registros retornados: 879
+2025-09-27 10:07:53,460 - INFO - 📊 Colunas retornadas: ['Codigo', 'Produto', 'Referencia', 'Grupo Compras', 'Grupo Vendas', 'Marca', 'Estoque Anterior', 'Entradas', 'Saidas', 'Pendente', 'Saldo Atual']
+2025-09-27 10:07:53,462 - INFO - ✅ DataFrame criado com sucesso.
+2025-09-27 10:07:53,462 - INFO - 📋 Primeiras 3 linhas do resultado:
+2025-09-27 10:07:53,463 - INFO - Linha 0: {'Codigo': 416, 'Produto': 'ABRACADEIRA F14 44-57', 'Referencia': '0167', 'Grupo Compras': 'MERCADORIAS USO E CONSUMO', 'Grupo Vendas': 'MERC USO E CONSUMO', 'Marca': 'SEM MARCA DEFINIDA', 'Estoque Anterior': 4.0, 'Entradas': Decimal('0'), 'Saidas': 0.0, 'Pendente': 0.0, 'Saldo Atual': 4.0}
+2025-09-27 10:07:53,463 - INFO - Linha 1: {'Codigo': 417, 'Produto': 'ABRACADEIRA F14 51-64', 'Referencia': '0155', 'Grupo Compras': 'MERCADORIAS USO E CONSUMO', 'Grupo Vendas': 'MERC USO E CONSUMO', 'Marca': 'SEM MARCA DEFINIDA', 'Estoque Anterior': 4.0, 'Entradas': Decimal('0'), 'Saidas': 0.0, 'Pendente': 0.0, 'Saldo Atual': 4.0}
+2025-09-27 10:07:53,463 - INFO - Linha 2: {'Codigo': 415, 'Produto': 'ABRACADEIRA F9 10-16', 'Referencia': '0165', 'Grupo Compras': 'MERCADORIAS USO E CONSUMO', 'Grupo Vendas': 'MERC USO E CONSUMO', 'Marca': 'SEM MARCA DEFINIDA', 'Estoque Anterior': 20.0, 'Entradas': Decimal('0'), 'Saidas': 0.0, 'Pendente': 0.0, 'Saldo Atual': 20.0}
+2025-09-27 10:07:53,464 - INFO - 🔒 Conexão com o banco fechada.
+2025-09-27 10:08:00,113 - INFO - 💾 Salvando relatório em: D:/Onedrive/Área de Trabalho/relatorio_movimentacao_01092025_a_27092025_1007.xlsx
+2025-09-27 10:08:00,113 - INFO - 📊 Total de registros a salvar: 879
+2025-09-27 10:08:00,601 - INFO - ✅ Relatório salvo com sucesso no arquivo: D:/Onedrive/Área de Trabalho/relatorio_movimentacao_01092025_a_27092025_1007.xlsx
